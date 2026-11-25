@@ -20,8 +20,8 @@ import java.util.regex.Pattern;
 import javax.net.ssl.HttpsURLConnection;
 
 record AppRelease(String version, String notes, String apkUrl, String sha256) {
-    static final String PROJECT = "https://github.com/cergo666/BoostyATV";
-    private static final String LATEST = "https://api.github.com/repos/cergo666/BoostyATV/releases/latest";
+    static final String PROJECT = BuildConfig.REPO_URL;
+    private static final String LATEST = "https://api.github.com/repos/" + BuildConfig.REPO_SLUG + "/releases/latest";
     private static final String APK = "BoostyATV.apk";
     private static final Pattern TAG = Pattern.compile("v?(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})");
     private static final long MAX_APK = 100L * 1024 * 1024;

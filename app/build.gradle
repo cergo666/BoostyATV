@@ -46,6 +46,11 @@ android {
         targetSdk 36
         versionCode versionCodeOverride == null ? baseVersionCode : versionCodeOverride.toInteger()
         versionName baseVersionName
+        // Update repository; forks point it at their own releases.
+        def repoUrl = 'https://github.com/cergo666/BoostyATV'
+        def repoSlug = repoUrl.substring(repoUrl.indexOf('github.com/') + 11)
+        buildConfigField 'String', 'REPO_URL', "\"$repoUrl\""
+        buildConfigField 'String', 'REPO_SLUG', "\"$repoSlug\""
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
