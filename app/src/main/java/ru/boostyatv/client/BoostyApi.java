@@ -106,7 +106,8 @@ final class BoostyApi {
             Post.string(user, "avatarUrl").trim());
     }
 
-    synchronized AccessSession shareAccess() throws Exception {        if (session == null) throw new SignedOut();
+    synchronized AccessSession shareAccess() throws Exception {
+        if (session == null) throw new SignedOut();
         if (session.optLong("expiry") - System.currentTimeMillis() / 1000L < 60) refresh();
         return new AccessSession(session.getString("access"), session.getLong("expiry"),
             session.optString("device", deviceId));
