@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
     private var oledEnabled by mutableStateOf(false)
     private var notificationsEnabled by mutableStateOf(false)
     private var inPictureInPicture by mutableStateOf(false)
+    private var pipSurface: android.view.View? = null
     private val retryingDownloads = mutableStateMapOf<Long, Unit>()
     private var savedPosts by mutableStateOf<List<SavedPostsStore.Item>>(emptyList())
     private var activePlaylist by mutableStateOf<PostPlaylist?>(null)
@@ -429,6 +430,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        LaunchedEffect(playerController.active, playerController.isPlaying, inPictureInPicture) {
+            if (playerController.active) applyPipParams()
+        }
         val selectedTab = when (route) {
             AppRoute.Home -> AppTab.HOME
             AppRoute.Channels, is AppRoute.ChannelFeed -> if (tvMode || route == AppRoute.Channels) AppTab.CHANNELS else null
@@ -462,6 +466,10 @@ class MainActivity : ComponentActivity() {
                     onPlayPrevious = playlist?.previousIndex?.let { index -> { playPlaylistItem(index) } },
                     onPlayNext = playlist?.nextIndex?.let { index -> { playPlaylistItem(index) } }
                         ?: nextVideoPost?.let { nextPost -> { openPlayer(nextPost, PostPlaylist.videos(nextPost).first(), false) } },
+                    onVideoSurface = { view ->
+                        pipSurface = view
+                        view?.post { applyPipParams() }
+                    },
                     onBack = ::back,
                 )
             } else {
@@ -835,18 +843,60 @@ class MainActivity : ComponentActivity() {
         if (api.hasSession()) handleNotificationIntent(intent)
     }
 
+    private fun pipFeatureAvailable(): Boolean =
+        !tvMode && packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    private fun pipAutoEnterEnabled(): Boolean =
+        pipFeatureAvailable() && !inPictureInPicture && playerController.active && playerController.isPlaying &&
+            playbackOptions.automaticPip()
+
+    private fun pipSourceRect(): android.graphics.Rect? {
+        val surface = pipSurface ?: return null
+        if (surface.width <= 0 || surface.height <= 0) return null
+        return android.graphics.Rect(0, 0, surface.width, surface.height)
+    }
+
+    private fun pipAspectRatio(): android.util.Rational {
+        val size = playerController.player?.videoSize
+        val w = size?.width ?: 0
+        val h = size?.height ?: 0
+        if (w <= 0 || h <= 0) {
+            return android.util.Rational(16, 9)
+        }
+        // Система ограничивает соотношение сторон окна Picture-in-Picture диапазоном 1.0..2.35.
+        return when {
+            w >= h * 47 / 20 -> android.util.Rational(47, 20)
+            w <= h -> android.util.Rational(1, 1)
+            else -> android.util.Rational(w, h)
+        }
+    }
+
+    private fun pipParams(): android.app.PictureInPictureParams {
+        val builder = android.app.PictureInPictureParams.Builder()
+            .setAspectRatio(pipAspectRatio())
+        val source = pipSourceRect()
+        if (source != null) {
+            builder.setSourceRectHint(source)
+        }
+        if (Build.VERSION.SDK_INT >= 31) {
+            builder.setAutoEnterEnabled(pipAutoEnterEnabled())
+        }
+        return builder.build()
+    }
+
+    private fun applyPipParams() {
+        runCatching { setPictureInPictureParams(pipParams()) }
+    }
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (!tvMode && playbackOptions.automaticPip() && playerController.active && playerController.isPlaying &&
-            packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        if (Build.VERSION.SDK_INT >= 31) return // Android 12+ входит в Picture-in-Picture автоматически через параметры
+        if (!pipFeatureAvailable() || !playerController.active || !playerController.isPlaying ||
+            !playbackOptions.automaticPip()
         ) {
-            runCatching {
-                val params = android.app.PictureInPictureParams.Builder()
-                    .setAspectRatio(android.util.Rational(16, 9))
-                    .build()
-                enterPictureInPictureMode(params)
-            }
+            return
         }
+        runCatching { enterPictureInPictureMode(pipParams()) }
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {

@@ -878,6 +878,7 @@ internal fun PlayerScreenView(
     onPlayPrevious: (() -> Unit)? = null,
     onPlayNext: (() -> Unit)? = null,
     onRetryLive: (() -> Unit)? = null,
+    onVideoSurface: (View?) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -1080,7 +1081,7 @@ internal fun PlayerScreenView(
                     setKeepContentOnPlayerReset(true)
                     resizeMode = resize
                     player = controller.player
-                }
+                }.also { onVideoSurface(it) }
             },
             update = { view ->
                 if (view.player !== controller.player) {
@@ -1094,6 +1095,9 @@ internal fun PlayerScreenView(
             },
             modifier = Modifier.fillMaxSize(),
         )
+        DisposableEffect(Unit) {
+            onDispose { onVideoSurface(null) }
+        }
 
         // Buffering spinner
         if (controller.isBuffering) {
