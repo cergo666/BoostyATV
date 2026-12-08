@@ -54,7 +54,7 @@ internal object NewPostNotifier {
         }
     }
 
-    fun reset(context: Context) = synchronized(checkpointLock) {
+    fun reset(context: Context): Unit = synchronized(checkpointLock) {
         sessionGeneration++
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { clear() }
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
