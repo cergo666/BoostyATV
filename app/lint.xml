@@ -7,4 +7,12 @@
     <issue id="PropertyEscape">
         <ignore path="../local.properties" />
     </issue>
+
+    <!--
+      tv_banner.png is the Android TV banner. The platform expects one 320x180
+      asset in drawable-xhdpi, so the other density folders are not needed.
+    -->
+    <issue id="IconMissingDensityFolder">
+        <ignore path="src/main/res" />
+    </issue>
 </lint>

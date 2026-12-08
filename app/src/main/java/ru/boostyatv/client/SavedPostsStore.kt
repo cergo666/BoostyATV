@@ -2,6 +2,7 @@ package ru.boostyatv.client
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -101,7 +102,7 @@ internal class SavedPostsStore(context: Context) {
                     .put("durationMs", item.durationMs)
             )
         }
-        prefs.edit().putString(KEY_ITEMS, array.toString()).apply()
+        prefs.edit { putString(KEY_ITEMS, array.toString()) }
     }
 
     companion object {

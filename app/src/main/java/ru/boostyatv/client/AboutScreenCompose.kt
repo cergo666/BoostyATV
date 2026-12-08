@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
@@ -396,7 +397,7 @@ private fun generateDonateQrBitmap(content: String, sizePx: Int): Bitmap? {
                 pixels[offset + x] = if (matrix.get(x, y)) AndroidColor.BLACK else 0xFFF3F3F3.toInt()
             }
         }
-        Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888).apply {
+        createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888).apply {
             setPixels(pixels, 0, sizePx, 0, 0, sizePx, sizePx)
         }
     } catch (_: Exception) {
