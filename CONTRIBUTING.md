@@ -4,7 +4,7 @@
 
 ## Перед началом
 
-- Для сборки нужны JDK 21 и Android SDK Platform 37. Путь к SDK указывается в `ANDROID_HOME` или `local.properties`.
+- Для сборки нужны JDK 21 и Android SDK Platform 37.1. Путь к SDK указывается в `ANDROID_HOME` или `local.properties`.
 - Не коммитьте `local.properties`, `keystore.properties`, ключи подписи и HAR-файлы с токенами.
 - Не добавляйте в код реальные токены, номера телефонов и другие персональные данные. Для тестов используйте синтетические значения.
 

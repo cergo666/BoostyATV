@@ -58,7 +58,7 @@
 
 ## Сборка
 
-Проверено с JDK 21, Android SDK Platform 37 и build-tools 36.0.0. Укажите путь к SDK в `ANDROID_HOME` или `local.properties`.
+Проверено с JDK 21, Android SDK Platform 37.1 и build-tools 36.0.0. Укажите путь к SDK в `ANDROID_HOME` или `local.properties`.
 
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --parallel

@@ -26,7 +26,7 @@ jobs:
           cache-provider: basic
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
-          packages: 'platforms;android-37.0 build-tools;36.0.0'
+          packages: 'platforms;android-37.1 build-tools;36.0.0'
           log-accepted-android-sdk-licenses: 'false'
       - name: Resolve version
         id: version
@@ -89,12 +89,29 @@ jobs:
           name: mapping
           path: app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: warn
+      - name: Extract release notes
+        id: notes
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          awk -v ver="$VERSION" '
+            index($0, "## " ver " ") == 1 { found = 1; print "## Что нового в " ver; next }
+            found && index($0, "## ") == 1 { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "::error::CHANGELOG.md has no section for $VERSION"
+            exit 1
+          fi
+          cat release-notes.md
       - name: Publish GitHub release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
+          name: Boosty ATV ${{ steps.version.outputs.name }}
           tag_name: v${{ steps.version.outputs.name }}
           target_commitish: ${{ github.sha }}
+          body_path: release-notes.md
           files: |
             app/build/outputs/apk/release/BoostyATV.apk
           fail_on_unmatched_files: true
-          generate_release_notes: true

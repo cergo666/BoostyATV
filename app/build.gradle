@@ -37,62 +37,67 @@ if (minor > 999 || patch > 999) {
 def baseVersionCode = major * 1000000 + minor * 1000 + patch
 
 android {
-    namespace 'ru.boostyatv.client'
-    compileSdk 37
+    namespace = 'ru.boostyatv.client'
+    // Compose 1.13 libraries are built against the 37.1 APIs.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
-        applicationId 'ru.boostyatv.client'
-        minSdk 26
-        targetSdk 36
-        versionCode versionCodeOverride == null ? baseVersionCode : versionCodeOverride.toInteger()
-        versionName baseVersionName
+        applicationId = 'ru.boostyatv.client'
+        minSdk = 26
+        targetSdk = 36
+        versionCode = versionCodeOverride == null ? baseVersionCode : versionCodeOverride.toInteger()
+        versionName = baseVersionName
         // Update repository; forks point it at their own releases.
         def repoUrl = 'https://github.com/cergo666/BoostyATV'
         def repoSlug = repoUrl.substring(repoUrl.indexOf('github.com/') + 11)
         buildConfigField 'String', 'REPO_URL', "\"$repoUrl\""
         buildConfigField 'String', 'REPO_SLUG', "\"$repoSlug\""
-        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
     }
 
     signingConfigs {
         release {
             if (hasReleaseSigning) {
-                storeFile rootProject.file(signingStore.get())
-                storePassword signingStorePassword.get()
-                keyAlias signingKeyAlias.get()
-                keyPassword signingKeyPassword.get()
+                storeFile = rootProject.file(signingStore.get())
+                storePassword = signingStorePassword.get()
+                keyAlias = signingKeyAlias.get()
+                keyPassword = signingKeyPassword.get()
             }
         }
     }
 
     buildTypes {
         debug {
-            applicationIdSuffix '.debug'
-            versionNameSuffix '-debug'
+            applicationIdSuffix = '.debug'
+            versionNameSuffix = '-debug'
         }
         release {
-            if (hasReleaseSigning) signingConfig signingConfigs.release
-            minifyEnabled true
-            shrinkResources true
+            if (hasReleaseSigning) signingConfig = signingConfigs.release
+            minifyEnabled = true
+            shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 
     lint {
-        abortOnError true
+        abortOnError = true
         // CI runs :app:lintDebug explicitly; a second pass inside assembleRelease
         // would repeat the same checks for every build.
-        checkReleaseBuilds false
+        checkReleaseBuilds = false
     }
 
     buildFeatures {
-        buildConfig true
-        compose true
+        buildConfig = true
+        compose = true
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 }
 
