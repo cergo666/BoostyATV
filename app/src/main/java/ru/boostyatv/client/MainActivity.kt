@@ -1,7 +1,6 @@
 package ru.boostyatv.client
 
 import android.app.UiModeManager
-import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
@@ -75,7 +74,8 @@ class MainActivity : ComponentActivity() {
     internal lateinit var updates: UpdateController
     internal lateinit var playerController: PlayerSessionController
 
-    private var tvMode = false
+    internal var tvMode = false
+        private set
     private var foreground = false
     private var sessionEpoch = 0
     internal var pendingFeedScroll = -1
@@ -93,12 +93,15 @@ class MainActivity : ComponentActivity() {
 
     private var oledEnabled by mutableStateOf(false)
     private var notificationsEnabled by mutableStateOf(false)
-    private var inPictureInPicture by mutableStateOf(false)
-    private var pipSurface: android.view.View? = null
+    internal var inPictureInPicture by mutableStateOf(false)
+        private set
+    internal var pipSurface: android.view.View? = null
+        private set
     private val retryingDownloads = mutableStateMapOf<Long, Unit>()
     private var savedPosts by mutableStateOf<List<SavedPostsStore.Item>>(emptyList())
     private var activePlaylist by mutableStateOf<PostPlaylist?>(null)
-    private var busy by mutableStateOf(false)
+    internal var busy by mutableStateOf(false)
+        private set
     private var progressRevision by mutableIntStateOf(0)
     private var profile by mutableStateOf<BoostyApi.Profile?>(null)
     private var loadingProfile by mutableStateOf(false)
@@ -142,183 +145,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private val feedBackend = object : FeedBackend {
-        override fun loadLiveStreams(author: String?, onDone: (List<LiveStream>?) -> Unit) {
-            readInBackground(
-                request = { api.liveStreams(author) },
-                done = onDone,
-                failed = { onDone(null) },
-            )
-        }
-
-        override fun loadPosts(
-            author: String?,
-            offset: String,
-            query: String,
-            tags: String,
-            onSuccess: (BoostyApi.Page) -> Unit,
-            onError: (Exception) -> Unit,
-        ) {
-            readInBackground(
-                request = { api.posts(author, offset, query, tags) },
-                done = onSuccess,
-                failed = onError,
-            )
-        }
-
-        override fun loadTags(
-            author: String,
-            onSuccess: (List<BoostyApi.Tag>) -> Unit,
-            onError: (String) -> Unit,
-        ) {
-            perform(
-                request = { api.tags(author) },
-                done = onSuccess,
-                failed = onError,
-            )
-        }
-    }
-
-    private val authorsBackend = object : AuthorsBackend {
-        override fun loadAuthors(
-            offset: Int,
-            onSuccess: (BoostyApi.Authors) -> Unit,
-            onError: (String) -> Unit,
-        ) {
-            readInBackground(
-                request = { api.authors(offset) },
-                done = onSuccess,
-                failed = { onError(errorText(it)) },
-            )
-        }
-    }
-
-    private val postBackend = object : PostBackend {
-        override fun loadComments(
-            post: Post,
-            parent: Long,
-            offset: String,
-            onSuccess: (BoostyApi.Comments) -> Unit,
-            onError: () -> Unit,
-        ) {
-            readInBackground(
-                request = { api.comments(post, parent, offset) },
-                done = onSuccess,
-                failed = { onError() },
-            )
-        }
-
-        override fun loadReactionTypes(
-            slug: String,
-            onSuccess: (List<Reactions.Type>) -> Unit,
-            onError: () -> Unit,
-        ) {
-            readInBackground(
-                request = { api.reactionTypes(slug) },
-                done = onSuccess,
-                failed = { onError() },
-            )
-        }
-
-        override fun setReaction(
-            post: Post,
-            commentId: String,
-            choice: String,
-            onSuccess: () -> Unit,
-            onError: () -> Unit,
-        ) {
-            readInBackground(
-                request = {
-                    api.setReaction(post, commentId, choice)
-                    true
-                },
-                done = { onSuccess() },
-                failed = { onError() },
-            )
-        }
-
-        override fun addComment(
-            post: Post,
-            replyToIntId: Long,
-            text: String,
-            onSuccess: (BoostyApi.Comment) -> Unit,
-            onError: () -> Unit,
-        ) {
-            readInBackground(
-                request = { api.addComment(post, replyToIntId, text) },
-                done = onSuccess,
-                failed = { onError() },
-            )
-        }
-    }
-
-    private val loginBackend = object : LoginBackend {
-        override val api: BoostyApi get() = this@MainActivity.api
-        override val busy: Boolean get() = this@MainActivity.busy
-
-        override fun sendCode(
-            phone: String,
-            pairSender: TvPairing.Sender?,
-            onSuccess: (BoostyApi.Challenge) -> Unit,
-            onError: (String) -> Unit,
-        ) {
-            perform(
-                request = { if (pairSender == null) api.sendCode(phone) else pairSender.sendCode(phone) },
-                done = onSuccess,
-                failed = onError,
-            )
-        }
-
-        override fun confirmCode(
-            challenge: BoostyApi.Challenge,
-            code: String,
-            pairSender: TvPairing.Sender?,
-            onSuccess: () -> Unit,
-            onError: (String) -> Unit,
-        ) {
-            perform(
-                request = {
-                    if (pairSender == null) api.confirm(challenge, code)
-                    else pairSender.confirm(code)
-                    true
-                },
-                done = { onSuccess() },
-                failed = onError,
-            )
-        }
-
-        override fun finishWebLogin(
-            session: WebSession,
-            pairSender: TvPairing.Sender?,
-            onSuccess: () -> Unit,
-            onError: (String) -> Unit,
-        ) {
-            perform(
-                request = {
-                    if (pairSender == null) api.importWebSession(session)
-                    else pairSender.transfer(session)
-                    true
-                },
-                done = { onSuccess() },
-                failed = onError,
-            )
-        }
-
-        override fun transferCurrentAccess(
-            invitation: TvPairing.Sender,
-            onSuccess: () -> Unit,
-            onError: (String) -> Unit,
-        ) {
-            perform(
-                request = {
-                    invitation.transferAccess(api.shareAccess())
-                    true
-                },
-                done = { onSuccess() },
-                failed = onError,
-            )
-        }
-    }
+    private lateinit var backends: AppBackends
 
     internal fun isTv(): Boolean = tvMode
 
@@ -329,6 +156,7 @@ class MainActivity : ComponentActivity() {
         val modes = getSystemService(UiModeManager::class.java)
         tvMode = modes.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
         api = BoostyApi(SessionStore(this))
+        backends = createBackends()
         watchHistory = WatchHistory(this)
         watchHistory.listen(progressChanged)
         playbackOptions = PlaybackOptions(this)
@@ -484,195 +312,10 @@ class MainActivity : ComponentActivity() {
                         oled = oledEnabled,
                         onSelectTab = ::selectTab,
                         backdrop = {
-                            if (!oledEnabled) {
-                                val defaultAccent = BoostyTheme.palette.accent
-                                val activeAmbientUrl = when (route) {
-                                    is AppRoute.PostDetail -> route.post.cover()
-                                    AppRoute.Home, is AppRoute.ChannelFeed -> focusedCoverUrl
-                                    else -> ""
-                                }
-                                var ambientColor by remember { mutableStateOf(defaultAccent) }
-                                LaunchedEffect(activeAmbientUrl, defaultAccent) {
-                                    if (activeAmbientUrl.isEmpty()) {
-                                        ambientColor = defaultAccent
-                                        return@LaunchedEffect
-                                    }
-                                    // Debounce rapid D-Pad scrolling so ambient extraction never stalls frames
-                                    kotlinx.coroutines.delay(220L)
-                                    val cached = artwork.cachedAmbientColor(activeAmbientUrl)
-                                    if (cached != null) {
-                                        ambientColor = Color(cached)
-                                    } else {
-                                        val targetUrl = activeAmbientUrl
-                                        artwork.loadAmbientColor(targetUrl) { argb ->
-                                            if (focusedCoverUrl == targetUrl || (route as? AppRoute.PostDetail)?.post?.cover() == targetUrl) {
-                                                ambientColor = Color(argb)
-                                            }
-                                        }
-                                    }
-                                }
-                                AmbientBackdrop(oled = false, accentColor = ambientColor)
-                            }
+                            if (!oledEnabled) AmbientFeedBackdrop(route)
                         },
                     ) {
-                        when (route) {
-                            AppRoute.Login -> LoginScreenView(
-                                backend = loginBackend,
-                                pairSender = null,
-                                onSignedIn = ::onSignedIn,
-                                onPairFinished = {},
-                                onOpenWebLogin = { target -> navigateTo(AppRoute.WebLogin(target), push = true) },
-                            )
-
-                            is AppRoute.PairPhone -> LoginScreenView(
-                                backend = loginBackend,
-                                pairSender = route.target,
-                                onSignedIn = ::back,
-                                onPairFinished = ::back,
-                                onOpenWebLogin = { target -> navigateTo(AppRoute.WebLogin(target), push = true) },
-                            )
-
-                            is AppRoute.WebLogin -> WebLoginScreenView(
-                                target = route.target,
-                                backend = loginBackend,
-                                onBack = ::back,
-                                onFinished = {
-                                    if (route.target == null) onSignedIn() else back()
-                                },
-                            )
-
-                            AppRoute.Home -> {
-                                val feed = ensureHomeFeed()
-                                FeedScreenView(
-                                    state = feed,
-                                    watchHistory = watchHistory,
-                                    progressRevision = progressRevision,
-                                    savedPosts = savedPosts,
-                                    onBack = ::back,
-                                    onOpenPost = ::showPost,
-                                    onOpenRecentPost = ::openRecentPost,
-                                    onOpenSavedPost = ::openSavedPost,
-                                    onOpenHistory = { navigateTo(AppRoute.History, push = true) },
-                                    onOpenWatchLater = { navigateTo(AppRoute.WatchLater, push = true) },
-                                    onOpenLiveStream = { openLiveStream(it.slug()) },
-                                    onScanQr = ::scanTvCode,
-                                    authorsState = ensureAuthorsState(),
-                                    onOpenAuthor = { slug, name -> showFeed(slug, name, push = true) },
-                                    onFocusArtwork = { url -> focusedCoverUrl = url },
-                                )
-                            }
-
-                            is AppRoute.ChannelFeed -> FeedScreenView(
-                                state = route.state,
-                                watchHistory = watchHistory,
-                                progressRevision = progressRevision,
-                                onBack = ::back,
-                                onOpenPost = ::showPost,
-                                onOpenRecentPost = ::openRecentPost,
-                                onOpenHistory = { navigateTo(AppRoute.History, push = true) },
-                                onOpenLiveStream = { openLiveStream(it.slug()) },
-                                onScanQr = ::scanTvCode,
-                                onFocusArtwork = { url -> focusedCoverUrl = url },
-                            )
-
-                            AppRoute.Channels -> {
-                                val state = ensureAuthorsState()
-                                AuthorsScreenView(
-                                    state = state,
-                                    onOpenAuthor = { slug, name -> showFeed(slug, name, push = true) },
-                                )
-                            }
-
-                            AppRoute.History -> HistoryScreenView(
-                                watchHistory = watchHistory,
-                                progressRevision = progressRevision,
-                                errorText = historyError,
-                                onBack = ::back,
-                                onOpenRecent = ::openRecentPost,
-                            )
-
-                            AppRoute.WatchLater -> WatchLaterScreenView(
-                                items = savedPosts,
-                                watchHistory = watchHistory,
-                                onBack = ::back,
-                                onOpen = ::openSavedPost,
-                                onRemove = { item ->
-                                    savedPostsStore.remove(item.slug, item.id)
-                                    savedPosts = savedPostsStore.list()
-                                },
-                            )
-
-                            AppRoute.Downloads -> DownloadsScreenView(
-                                retrying = retryingDownloads.keys.toSet(),
-                                onBack = ::back,
-                                onRetry = ::retryDownload,
-                            )
-
-                            AppRoute.Settings -> SettingsScreenView(
-                                options = playbackOptions,
-                                oledEnabled = oledEnabled,
-                                notificationsEnabled = notificationsEnabled,
-                                onOpenDownloads = { navigateTo(AppRoute.Downloads, push = true) },
-                                updating = updateUiState.updating(),
-                                onToggleOled = { enabled ->
-                                    playbackOptions.setOled(enabled)
-                                    oledEnabled = enabled
-                                    applyWindowChrome(enabled)
-                                },
-                                onToggleNotifications = ::toggleNotifications,
-                                onScanTvCode = ::scanTvCode,
-                                onOpenAbout = ::showAbout,
-                                onCheckUpdates = { updates.checkInteractive() },
-                            )
-
-                            AppRoute.Account -> AccountScreenView(
-                                profile = profile,
-                                loadingProfile = loadingProfile,
-                                onRequestProfile = ::loadProfileIfNeeded,
-                                onLogout = ::performLogout,
-                            )
-
-                            AppRoute.About -> AboutScreenView(
-                                updateStatus = updateUiState.statusMessage(),
-                                isUpdating = updateUiState.updating(),
-                                onBack = ::back,
-                                onCheckUpdates = { updates.checkInteractive() },
-                            )
-
-                            is AppRoute.PostDetail -> PostScreenView(
-                                post = route.post,
-                                backend = postBackend,
-                                watchHistory = watchHistory,
-                                progressRevision = progressRevision,
-                                isSaved = savedPosts.any { it.slug == route.post.slug() && it.id == route.post.id() },
-                                onToggleSave = {
-                                    val added = savedPostsStore.toggle(route.post)
-                                    savedPosts = savedPostsStore.list()
-                                    Toast.makeText(
-                                        this@MainActivity,
-                                        getString(if (added) R.string.post_watch_later_added else R.string.post_watch_later_removed),
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                },
-                                onToggleWatched = { block, watched ->
-                                    val duration = watchHistory.get(block).duration().takeIf { it > 0L } ?: block.durationMs()
-                                    if (duration > 0L) {
-                                        watchHistory.save(block, if (watched) duration else 0L, duration)
-                                        progressRevision++
-                                        syncWatchProgress()
-                                        Toast.makeText(
-                                            this@MainActivity,
-                                            getString(if (watched) R.string.post_marked_watched else R.string.post_marked_unwatched),
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
-                                    }
-                                },
-                                onBack = ::back,
-                                onOpenPlayer = { post, block, fromStart -> openPlayer(post, block, fromStart) },
-                                onPlayFromPlaylist = { post, block -> openPlayer(post, block, false, forceBuiltIn = true) },
-                                onOpenTag = ::showTag,
-                            )
-                        }
+                        BoostyRouteContent(route)
                     }
 
                     if (busy) {
@@ -688,37 +331,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            pendingInvitation?.let { invitation ->
-                PairInvitationDialog(
-                    signedIn = api.hasSession(),
-                    invitation = invitation,
-                    backend = loginBackend,
-                    onDismiss = { pendingInvitation = null },
-                    onStartPhonePair = { target -> navigateTo(AppRoute.PairPhone(target), push = true) },
-                    onStartSocialPair = { target -> navigateTo(AppRoute.WebLogin(target), push = true) },
-                )
-            }
-
-            if (showLogoutDialog) {
-                BoostyConfirmDialog(
-                    title = getString(R.string.account_logout),
-                    message = getString(R.string.account_logout_confirm),
-                    confirmLabel = getString(R.string.account_logout_button),
-                    danger = true,
-                    onConfirm = {
-                        showLogoutDialog = false
-                        performLogout()
-                    },
-                    onDismiss = { showLogoutDialog = false },
-                )
-            }
-
-            UpdateDialogs(
-                state = updateUiState,
-                onAccept = { updates.acceptOffer() },
-                onDismissOffer = { updates.dismissOffer() },
-                onCancelDownload = { updates.cancelDownload() },
-            )
+            RootDialogs()
         }
 
         LaunchedEffect(currentRoute) {
@@ -726,10 +339,218 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @Composable
+    private fun RootDialogs() {
+        pendingInvitation?.let { invitation ->
+            PairInvitationDialog(
+                signedIn = api.hasSession(),
+                invitation = invitation,
+                backend = backends.login,
+                onDismiss = { pendingInvitation = null },
+                onStartPhonePair = { target -> navigateTo(AppRoute.PairPhone(target), push = true) },
+                onStartSocialPair = { target -> navigateTo(AppRoute.WebLogin(target), push = true) },
+            )
+        }
+
+        if (showLogoutDialog) {
+            BoostyConfirmDialog(
+                title = getString(R.string.account_logout),
+                message = getString(R.string.account_logout_confirm),
+                confirmLabel = getString(R.string.account_logout_button),
+                danger = true,
+                onConfirm = {
+                    showLogoutDialog = false
+                    performLogout()
+                },
+                onDismiss = { showLogoutDialog = false },
+            )
+        }
+
+        UpdateDialogs(
+            state = updateUiState,
+            onAccept = { updates.acceptOffer() },
+            onDismissOffer = { updates.dismissOffer() },
+            onCancelDownload = { updates.cancelDownload() },
+        )
+    }
+
+    @Composable
+    private fun AmbientFeedBackdrop(route: AppRoute) {
+        val defaultAccent = BoostyTheme.palette.accent
+        val activeAmbientUrl = when (route) {
+            is AppRoute.PostDetail -> route.post.cover()
+            AppRoute.Home, is AppRoute.ChannelFeed -> focusedCoverUrl
+            else -> ""
+        }
+        var ambientColor by remember { mutableStateOf(defaultAccent) }
+        LaunchedEffect(activeAmbientUrl, defaultAccent) {
+            if (activeAmbientUrl.isEmpty()) {
+                ambientColor = defaultAccent
+                return@LaunchedEffect
+            }
+            // Debounce rapid D-Pad scrolling so ambient extraction never stalls frames
+            kotlinx.coroutines.delay(220L)
+            val cached = artwork.cachedAmbientColor(activeAmbientUrl)
+            if (cached != null) {
+                ambientColor = Color(cached)
+            } else {
+                val targetUrl = activeAmbientUrl
+                artwork.loadAmbientColor(targetUrl) { argb ->
+                    if (focusedCoverUrl == targetUrl || (route as? AppRoute.PostDetail)?.post?.cover() == targetUrl) {
+                        ambientColor = Color(argb)
+                    }
+                }
+            }
+        }
+        AmbientBackdrop(oled = false, accentColor = ambientColor)
+    }
+
+    @Composable
+    private fun BoostyRouteContent(route: AppRoute) {
+        when (route) {
+            AppRoute.Login -> LoginScreenView(
+                backend = backends.login,
+                pairSender = null,
+                onSignedIn = ::onSignedIn,
+                onPairFinished = {},
+                onOpenWebLogin = { target -> navigateTo(AppRoute.WebLogin(target), push = true) },
+            )
+
+            is AppRoute.PairPhone -> LoginScreenView(
+                backend = backends.login,
+                pairSender = route.target,
+                onSignedIn = ::back,
+                onPairFinished = ::back,
+                onOpenWebLogin = { target -> navigateTo(AppRoute.WebLogin(target), push = true) },
+            )
+
+            is AppRoute.WebLogin -> WebLoginScreenView(
+                target = route.target,
+                backend = backends.login,
+                onBack = ::back,
+                onFinished = {
+                    if (route.target == null) onSignedIn() else back()
+                },
+            )
+
+            AppRoute.Home -> {
+                val feed = ensureHomeFeed()
+                FeedScreenView(
+                    state = feed,
+                    watchHistory = watchHistory,
+                    progressRevision = progressRevision,
+                    savedPosts = savedPosts,
+                    onBack = ::back,
+                    onOpenPost = ::showPost,
+                    onOpenRecentPost = ::openRecentPost,
+                    onOpenSavedPost = ::openSavedPost,
+                    onOpenHistory = { navigateTo(AppRoute.History, push = true) },
+                    onOpenWatchLater = { navigateTo(AppRoute.WatchLater, push = true) },
+                    onOpenLiveStream = { openLiveStream(it.slug()) },
+                    onScanQr = ::scanTvCode,
+                    authorsState = ensureAuthorsState(),
+                    onOpenAuthor = { slug, name -> showFeed(slug, name, push = true) },
+                    onFocusArtwork = { url -> focusedCoverUrl = url },
+                )
+            }
+
+            is AppRoute.ChannelFeed -> FeedScreenView(
+                state = route.state,
+                watchHistory = watchHistory,
+                progressRevision = progressRevision,
+                onBack = ::back,
+                onOpenPost = ::showPost,
+                onOpenRecentPost = ::openRecentPost,
+                onOpenHistory = { navigateTo(AppRoute.History, push = true) },
+                onOpenLiveStream = { openLiveStream(it.slug()) },
+                onScanQr = ::scanTvCode,
+                onFocusArtwork = { url -> focusedCoverUrl = url },
+            )
+
+            AppRoute.Channels -> {
+                val state = ensureAuthorsState()
+                AuthorsScreenView(
+                    state = state,
+                    onOpenAuthor = { slug, name -> showFeed(slug, name, push = true) },
+                )
+            }
+
+            AppRoute.History -> HistoryScreenView(
+                watchHistory = watchHistory,
+                progressRevision = progressRevision,
+                errorText = historyError,
+                onBack = ::back,
+                onOpenRecent = ::openRecentPost,
+            )
+
+            AppRoute.WatchLater -> WatchLaterScreenView(
+                items = savedPosts,
+                watchHistory = watchHistory,
+                onBack = ::back,
+                onOpen = ::openSavedPost,
+                onRemove = { item ->
+                    savedPostsStore.remove(item.slug, item.id)
+                    savedPosts = savedPostsStore.list()
+                },
+            )
+
+            AppRoute.Downloads -> DownloadsScreenView(
+                retrying = retryingDownloads.keys.toSet(),
+                onBack = ::back,
+                onRetry = ::retryDownload,
+            )
+
+            AppRoute.Settings -> SettingsScreenView(
+                options = playbackOptions,
+                oledEnabled = oledEnabled,
+                notificationsEnabled = notificationsEnabled,
+                onOpenDownloads = { navigateTo(AppRoute.Downloads, push = true) },
+                updating = updateUiState.updating(),
+                onToggleOled = { enabled ->
+                    playbackOptions.setOled(enabled)
+                    oledEnabled = enabled
+                    applyWindowChrome(enabled)
+                },
+                onToggleNotifications = ::toggleNotifications,
+                onScanTvCode = ::scanTvCode,
+                onOpenAbout = ::showAbout,
+                onCheckUpdates = { updates.checkInteractive() },
+            )
+
+            AppRoute.Account -> AccountScreenView(
+                profile = profile,
+                loadingProfile = loadingProfile,
+                onRequestProfile = ::loadProfileIfNeeded,
+                onLogout = ::performLogout,
+            )
+
+            AppRoute.About -> AboutScreenView(
+                updateStatus = updateUiState.statusMessage(),
+                isUpdating = updateUiState.updating(),
+                onBack = ::back,
+                onCheckUpdates = { updates.checkInteractive() },
+            )
+
+            is AppRoute.PostDetail -> PostScreenView(
+                post = route.post,
+                backend = backends.post,
+                watchHistory = watchHistory,
+                progressRevision = progressRevision,
+                isSaved = savedPosts.any { it.slug == route.post.slug() && it.id == route.post.id() },
+                onToggleSave = { toggleSavedPost(route.post) },
+                onToggleWatched = { block, watched -> setWatched(block, watched) },
+                onBack = ::back,
+                onOpenPlayer = { post, block, fromStart -> openPlayer(post, block, fromStart) },
+                onPlayFromPlaylist = { post, block -> openPlayer(post, block, false, forceBuiltIn = true) },
+                onOpenTag = ::showTag,
+            )
+        }
+    }
+
     private fun ensureHomeFeed(): FeedState {
         val existing = homeFeed
         if (existing != null) return existing
-        val created = FeedState(author = null, title = null, backend = feedBackend)
+        val created = FeedState(author = null, title = null, backend = backends.feed)
         if (pendingFeedScroll >= 0) {
             created.pendingScroll = pendingFeedScroll
             pendingFeedScroll = -1
@@ -742,7 +563,7 @@ class MainActivity : ComponentActivity() {
     private fun ensureAuthorsState(): AuthorsState {
         val existing = authorsState
         if (existing != null) return existing
-        val created = AuthorsState(authorsBackend)
+        val created = AuthorsState(backends.authors)
         authorsState = created
         return created
     }
@@ -758,7 +579,7 @@ class MainActivity : ComponentActivity() {
             navigateTo(AppRoute.Home, push = push)
             syncWatchProgress()
         } else {
-            val feed = FeedState(author = authorSlug, title = authorName, backend = feedBackend)
+            val feed = FeedState(author = authorSlug, title = authorName, backend = backends.feed)
             if (pendingFeedScroll >= 0) {
                 feed.pendingScroll = pendingFeedScroll
                 pendingFeedScroll = -1
@@ -841,51 +662,6 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (api.hasSession()) handleNotificationIntent(intent)
-    }
-
-    private fun pipFeatureAvailable(): Boolean =
-        !tvMode && packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
-
-    private fun pipAutoEnterEnabled(): Boolean =
-        pipFeatureAvailable() && !inPictureInPicture && playerController.active && playerController.isPlaying &&
-            playbackOptions.automaticPip()
-
-    private fun pipSourceRect(): android.graphics.Rect? {
-        val surface = pipSurface ?: return null
-        if (surface.width <= 0 || surface.height <= 0) return null
-        return android.graphics.Rect(0, 0, surface.width, surface.height)
-    }
-
-    private fun pipAspectRatio(): android.util.Rational {
-        val size = playerController.player?.videoSize
-        val w = size?.width ?: 0
-        val h = size?.height ?: 0
-        if (w <= 0 || h <= 0) {
-            return android.util.Rational(16, 9)
-        }
-        // Система ограничивает соотношение сторон окна Picture-in-Picture диапазоном 1.0..2.35.
-        return when {
-            w >= h * 47 / 20 -> android.util.Rational(47, 20)
-            w <= h -> android.util.Rational(1, 1)
-            else -> android.util.Rational(w, h)
-        }
-    }
-
-    private fun pipParams(): android.app.PictureInPictureParams {
-        val builder = android.app.PictureInPictureParams.Builder()
-            .setAspectRatio(pipAspectRatio())
-        val source = pipSourceRect()
-        if (source != null) {
-            builder.setSourceRectHint(source)
-        }
-        if (Build.VERSION.SDK_INT >= 31) {
-            builder.setAutoEnterEnabled(pipAutoEnterEnabled())
-        }
-        return builder.build()
-    }
-
-    private fun applyPipParams() {
-        runCatching { setPictureInPictureParams(pipParams()) }
     }
 
     override fun onUserLeaveHint() {
@@ -982,6 +758,30 @@ class MainActivity : ComponentActivity() {
             },
             failed = { Toast.makeText(this, it, Toast.LENGTH_LONG).show() },
         )
+    }
+
+    private fun toggleSavedPost(post: Post) {
+        val added = savedPostsStore.toggle(post)
+        savedPosts = savedPostsStore.list()
+        Toast.makeText(
+            this,
+            getString(if (added) R.string.post_watch_later_added else R.string.post_watch_later_removed),
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    private fun setWatched(block: Post.Block, watched: Boolean) {
+        val duration = watchHistory.get(block).duration().takeIf { it > 0L } ?: block.durationMs()
+        if (duration > 0L) {
+            watchHistory.save(block, if (watched) duration else 0L, duration)
+            progressRevision++
+            syncWatchProgress()
+            Toast.makeText(
+                this,
+                getString(if (watched) R.string.post_marked_watched else R.string.post_marked_unwatched),
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
     }
 
     internal fun openPlayer(post: Post, block: Post.Block, fromStart: Boolean, forceBuiltIn: Boolean = false) {
@@ -1136,7 +936,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun <T> readInBackground(
+    internal fun <T> readInBackground(
         request: Callable<T>,
         done: (T) -> Unit,
         failed: (Exception) -> Unit,
@@ -1163,7 +963,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun <T> perform(
+    internal fun <T> perform(
         request: Callable<T>,
         done: (T) -> Unit,
         failed: (String) -> Unit,
@@ -1194,7 +994,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun errorText(failure: Exception): String {
+    internal fun errorText(failure: Exception): String {
         return if (failure is BoostyApi.Problem) {
             failure.resolve(this)
         } else {
