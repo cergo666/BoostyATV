@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
 import org.junit.Test
@@ -22,6 +23,12 @@ class OverlayFocusTest {
     private val notes = "# Boosty ATV\n" + (1..80).joinToString("\n") { "- **Post** $it" }
     private val release = AppRelease("9.0.0", notes, "", "")
     private val offer = UpdateController.UiState(false, false, -1, "", release)
+    private var originalTouchMode: Boolean? = null
+
+    @After
+    fun restoreInputMode() {
+        originalTouchMode?.let { instrumentation.setInTouchMode(it) }
+    }
 
     @Test
     fun updateStartsOnLater() = checkUpdate("later", KeyEvent.KEYCODE_DPAD_CENTER)
@@ -99,6 +106,9 @@ class OverlayFocusTest {
 
     private fun checkDialog(initial: String, expected: String, vararg keys: Int, content: @Composable () -> Unit) {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            // The CI emulator is a phone. A TV theme alone does not switch Android to D-pad input.
+            scenario.onActivity { originalTouchMode = it.window.decorView.isInTouchMode }
+            instrumentation.setInTouchMode(false)
             scenario.onActivity { activity ->
                 activity.setContent {
                     BoostyAppTheme(oled = false, isTv = true, artwork = null, content = content)
