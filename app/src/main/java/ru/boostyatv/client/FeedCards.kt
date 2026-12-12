@@ -32,10 +32,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -47,6 +47,26 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+
+@Composable
+internal fun Modifier.feedArtworkFocus(focused: Boolean, shape: Shape, focusedScale: Float): Modifier {
+    val palette = BoostyTheme.palette
+    val scale by animateFloatAsState(
+        targetValue = if (focused && BoostyTheme.isTv) focusedScale else 1f,
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
+        label = "feedArtworkScale",
+    )
+    return graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+        this.shape = shape
+        clip = true
+    }.border(
+        width = if (focused) 2.5.dp else 1.dp,
+        color = if (focused) palette.focusRing else palette.hairline,
+        shape = shape,
+    )
+}
 
 @Composable
 internal fun PostFeedCard(
@@ -131,17 +151,11 @@ private fun TvPostFeedCard(
 ) {
     val palette = BoostyTheme.palette
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.055f else 1f,
-        animationSpec = tween(140, easing = FastOutSlowInEasing),
-        label = "cardScale",
-    )
-    val elevated = focused || scale > 1.001f
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (elevated) Modifier.zIndex(2f) else Modifier)
+            .zIndex(if (focused) 2f else 0f)
             .semantics { contentDescription = description }
             .onFocusChanged {
                 focused = it.isFocused
@@ -153,29 +167,7 @@ private fun TvPostFeedCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .then(
-                    if (elevated) {
-                        Modifier
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                            }
-                            .shadow(
-                                elevation = if (focused) 18.dp else 0.dp,
-                                shape = CardShape,
-                                ambientColor = palette.accent.copy(alpha = 0.6f),
-                                spotColor = Color.White.copy(alpha = 0.45f),
-                            )
-                    } else {
-                        Modifier
-                    }
-                )
-                .clip(CardShape)
-                .border(
-                    width = if (focused) 2.5.dp else 1.dp,
-                    color = if (focused) palette.focusRing else palette.hairline,
-                    shape = CardShape,
-                ),
+                .feedArtworkFocus(focused, CardShape, 1.055f),
         ) {
             VideoCoverArtwork(
                 coverUrl = coverUrl,
@@ -297,13 +289,7 @@ internal fun CompactVideoCard(
     onFocusArtwork: (String) -> Unit = {},
 ) {
     val palette = BoostyTheme.palette
-    val isTv = BoostyTheme.isTv
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused && isTv) 1.05f else 1f,
-        animationSpec = tween(140, easing = FastOutSlowInEasing),
-        label = "compactScale",
-    )
     val durationLabel = remember(durationMs) { formatDurationShort(durationMs) }
 
     Column(
@@ -319,22 +305,7 @@ internal fun CompactVideoCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .shadow(
-                    elevation = if (focused && isTv) 16.dp else 0.dp,
-                    shape = CardShape,
-                    ambientColor = palette.accent.copy(alpha = 0.6f),
-                    spotColor = Color.White.copy(alpha = 0.45f),
-                )
-                .clip(CardShape)
-                .border(
-                    width = if (focused) 2.5.dp else 1.dp,
-                    color = if (focused) palette.focusRing else palette.hairline,
-                    shape = CardShape,
-                ),
+                .feedArtworkFocus(focused, CardShape, 1.05f),
         ) {
             VideoCoverArtwork(
                 coverUrl = coverUrl,

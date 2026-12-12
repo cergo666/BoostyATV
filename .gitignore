@@ -18,6 +18,7 @@ keystore.properties
 *.har
 *.har.*
 .codegraph/
+.unslop-anything/
 .opencode/
 *.hprof
 

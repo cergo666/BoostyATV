@@ -509,6 +509,7 @@ private fun CountryPickerSheet(
 
     BoostyOverlaySheet(
         title = stringResource(R.string.login_country_picker_title),
+        scrollContent = false,
         onDismiss = onDismiss,
     ) {
         OutlinedTextField(

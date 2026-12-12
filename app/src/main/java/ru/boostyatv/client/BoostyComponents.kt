@@ -177,12 +177,13 @@ internal fun BoostyButton(
         label = "btnScale",
     )
     val bgColor = when {
+        focused && isTv -> palette.focusRing
         primary && focused -> Color(0xFFFF936B)
         primary -> palette.accent
         focused -> palette.surfaceFocused
         else -> palette.surfaceElevated
     }
-    val fgColor = if (primary) palette.accentOnColor else palette.ink
+    val fgColor = if (primary || (focused && isTv)) palette.accentOnColor else palette.ink
     val borderColor = when {
         focused -> palette.focusRing
         primary -> Color.Transparent

@@ -181,8 +181,8 @@ internal fun SettingsScreenView(
 
     if (showQualitySheet) {
         val selectedFocus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { runCatching { selectedFocus.requestFocus() } }
         BoostyOverlaySheet(
+            initialFocus = selectedFocus,
             title = stringResource(R.string.settings_quality),
             onDismiss = { showQualitySheet = false },
         ) {
@@ -204,8 +204,8 @@ internal fun SettingsScreenView(
 
     if (showPlayerSheet) {
         val selectedFocus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { runCatching { selectedFocus.requestFocus() } }
         BoostyOverlaySheet(
+            initialFocus = selectedFocus,
             title = stringResource(R.string.settings_player),
             onDismiss = { showPlayerSheet = false },
         ) {

@@ -7,7 +7,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -21,22 +20,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
@@ -80,9 +79,9 @@ internal fun ShimmerBox(
 ) {
     val palette = BoostyTheme.palette
     val transition = rememberInfiniteTransition(label = "shimmer")
-    val shift by transition.animateFloat(
-        initialValue = -300f,
-        targetValue = 900f,
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1250, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
@@ -92,17 +91,20 @@ internal fun ShimmerBox(
     Box(
         modifier = modifier
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        palette.surface,
-                        palette.surfaceElevated,
-                        palette.surface,
-                    ),
-                    start = Offset(shift, 0f),
-                    end = Offset(shift + 320f, 180f),
+            .drawWithCache {
+                val band = 160.dp.toPx()
+                val highlight = Brush.horizontalGradient(
+                    listOf(palette.surface, palette.surfaceElevated, palette.surface),
+                    startX = 0f,
+                    endX = band,
                 )
-            )
+                onDrawBehind {
+                    drawRect(palette.surface)
+                    translate(left = phase * (size.width + band) - band) {
+                        drawRect(highlight, size = size.copy(width = band))
+                    }
+                }
+            },
     )
 }
 
@@ -119,28 +121,13 @@ internal fun BoostyArtworkImage(
     val artwork = LocalArtwork.current
     val palette = BoostyTheme.palette
     val initialBitmap = remember(url, size, artwork) { artwork?.cached(url, size) }
-    var bitmap by remember(url, size) { mutableStateOf(initialBitmap) }
-    val needsFade = remember(url, size) { initialBitmap == null }
+    var bitmap by remember(url, size, artwork) { mutableStateOf(initialBitmap) }
 
+    // A cached preview may only be a thumbnail. The loader checks the exact cache key.
     if (initialBitmap == null || size == Artwork.PREVIEW) {
-        LaunchedEffect(url, size, artwork) {
-            if (url.isEmpty() || artwork == null) {
-                bitmap = null
-                return@LaunchedEffect
-            }
-            val cached = artwork.cached(url, size)
-            if (cached != null) {
-                bitmap = cached
-                if (size == Artwork.PREVIEW) {
-                    artwork.loadBitmap(url, size, priority) { loaded ->
-                        bitmap = loaded
-                    }
-                }
-                return@LaunchedEffect
-            }
-            artwork.loadBitmap(url, size, priority) { loaded ->
-                bitmap = loaded
-            }
+        DisposableEffect(url, size, artwork, priority) {
+            val unsubscribe = artwork?.loadBitmap(url, size, priority) { bitmap = it }
+            onDispose { unsubscribe?.run() }
         }
     }
 
@@ -160,28 +147,12 @@ internal fun BoostyArtworkImage(
             }
         } else {
             val imageBitmap = remember(loaded) { loaded.asImageBitmap() }
-            if (needsFade) {
-                val alpha by animateFloatAsState(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
-                    label = "artworkFade",
-                )
-                Image(
-                    bitmap = imageBitmap,
-                    contentDescription = contentDescription,
-                    contentScale = contentScale,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { this.alpha = alpha },
-                )
-            } else {
-                Image(
-                    bitmap = imageBitmap,
-                    contentDescription = contentDescription,
-                    contentScale = contentScale,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+            Image(
+                bitmap = imageBitmap,
+                contentDescription = contentDescription,
+                contentScale = contentScale,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }

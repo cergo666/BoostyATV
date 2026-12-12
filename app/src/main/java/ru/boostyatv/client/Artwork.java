@@ -20,8 +20,10 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
@@ -47,11 +49,12 @@ final class Artwork {
         Arrays.setAll(DISK_LOCKS, ignored -> new Object());
     }
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService workers = AppExecutors.network("artwork",
-        Math.max(4, Math.min(6, Runtime.getRuntime().availableProcessors())));
+    private static final int PARALLELISM = Math.max(4, Math.min(6, Runtime.getRuntime().availableProcessors()));
+    private final ExecutorService workers = AppExecutors.network("artwork", PARALLELISM);
     private final ExecutorService featured = AppExecutors.network("featured-artwork", 2);
     private record Request(String url, int size) {}
-    private final Map<Request, CompletableFuture<Bitmap>> inFlight = new ConcurrentHashMap<>();
+    private final ArtworkQueue<Request, Bitmap> queue =
+        new ArtworkQueue<>(PARALLELISM, workers, featured, main::post, this::loadAndCache);
     private final Map<String, Long> failures = new ConcurrentHashMap<>();
     private final File disk;
     private final LruCache<Request, Bitmap> cache = new LruCache<>(cacheSize()) {
@@ -76,36 +79,35 @@ final class Artwork {
         return null;
     }
 
-    /** Warms the disk and memory cache ahead of scroll without waking the main thread. */
-    void prefetch(String url, int size) {
-        if (url == null || url.isEmpty() || workers.isShutdown()) return;
-        Request request = new Request(url, size);
-        if (cache.get(request) != null) return;
-        Long failedAt = failures.get(url);
-        if (failedAt != null && System.currentTimeMillis() - failedAt < FAILURE_TTL_MS) return;
-        CompletableFuture<Bitmap> future = inFlight.computeIfAbsent(request,
-            key -> CompletableFuture.supplyAsync(() -> loadAndCache(key), workers));
-        future.whenComplete((bitmap, ignored) -> inFlight.remove(request, future));
+    /** Nearest posts first, with covers ahead of avatars shared by multiple posts. */
+    void prefetch(List<Post> posts) {
+        Set<Request> window = new LinkedHashSet<>();
+        for (Post post : posts) addMissing(window, post.cover(), THUMBNAIL);
+        for (Post post : posts) addMissing(window, post.authorAvatar(), AVATAR);
+        queue.prefetch(window);
     }
 
-    void loadBitmap(String url, int size, boolean priority, Consumer<Bitmap> onResult) {
+    private void addMissing(Set<Request> window, String url, int size) {
         if (url == null || url.isEmpty()) return;
+        Request key = new Request(url, size);
+        if (cache.get(key) == null && !recentlyFailed(url)) window.add(key);
+    }
+
+    private boolean recentlyFailed(String url) {
+        Long failedAt = failures.get(url);
+        return failedAt != null && System.currentTimeMillis() - failedAt < FAILURE_TTL_MS;
+    }
+
+    Runnable loadBitmap(String url, int size, boolean priority, Consumer<Bitmap> onResult) {
+        if (url == null || url.isEmpty()) return () -> {};
         Request request = new Request(url, size);
         Bitmap existing = cache.get(request);
         if (existing != null) {
             onResult.accept(existing);
-            return;
+            return () -> {};
         }
-        Long failedAt = failures.get(url);
-        if (failedAt != null && System.currentTimeMillis() - failedAt < FAILURE_TTL_MS) return;
-        if (workers.isShutdown()) return;
-        CompletableFuture<Bitmap> future = inFlight.computeIfAbsent(request,
-            key -> CompletableFuture.supplyAsync(() -> loadAndCache(key), priority ? featured : workers));
-        future.thenAccept(bitmap -> {
-            if (bitmap == null) return;
-            main.post(() -> onResult.accept(bitmap));
-        });
-        future.whenComplete((bitmap, error) -> inFlight.remove(request, future));
+        if (recentlyFailed(url)) return () -> {};
+        return queue.request(request, priority, onResult);
     }
 
     Integer cachedAmbientColor(String url) {
@@ -173,9 +175,9 @@ final class Artwork {
     }
 
     void close() {
+        queue.close();
         workers.shutdownNow();
         featured.shutdownNow();
-        inFlight.clear();
         failures.clear();
         cache.evictAll();
         ambientColors.evictAll();
@@ -204,6 +206,7 @@ final class Artwork {
         if (bitmap == null) rememberFailure(url);
         else {
             failures.remove(url);
+            bitmap.prepareToDraw();
             cache.put(request, bitmap);
         }
         return bitmap;

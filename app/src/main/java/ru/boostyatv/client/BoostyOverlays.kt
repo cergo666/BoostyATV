@@ -13,8 +13,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -67,7 +68,8 @@ internal fun BoostyOverlaySheet(
     title: String,
     onDismiss: () -> Unit,
     subtitle: String? = null,
-    footer: (@Composable RowScope.() -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null,
+    initialFocus: FocusRequester? = null,
     scrollContent: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -80,17 +82,30 @@ internal fun BoostyOverlaySheet(
             decorFitsSystemWindows = false,
         ),
     ) {
+        val firstControl = remember { FocusRequester() }
+        LaunchedEffect(isTv, initialFocus) {
+            if (isTv) {
+                // Request focus after the dialog's own composition has attached its controls.
+                // A track list may disappear while its menu is opening.
+                val selected = initialFocus?.let { runCatching { it.requestFocus() }.getOrDefault(false) }
+                if (selected != true) firstControl.requestFocus()
+            }
+        }
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(palette.scrim)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss,
-                ),
+            modifier = Modifier.fillMaxSize().background(palette.scrim),
             contentAlignment = if (isTv) Alignment.CenterEnd else Alignment.Center,
         ) {
+            // Keep the tap target behind the Surface and out of D-pad navigation.
+            Box(
+                Modifier.matchParentSize()
+                    .focusProperties { canFocus = false }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClickLabel = stringResource(R.string.nav_close),
+                        onClick = onDismiss,
+                    ),
+            )
             val containerShape = if (isTv) {
                 RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp)
             } else {
@@ -109,14 +124,10 @@ internal fun BoostyOverlaySheet(
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 32.dp)
                         .widthIn(max = 460.dp)
-                }.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                ),
+                },
             ) {
                 Column(
-                    modifier = Modifier.padding(
+                    modifier = Modifier.focusRequester(firstControl).padding(
                         horizontal = if (isTv) 24.dp else 20.dp,
                         vertical = if (isTv) 28.dp else 20.dp,
                     ),
@@ -162,12 +173,11 @@ internal fun BoostyOverlaySheet(
                     )
                     if (footer != null) {
                         Spacer(Modifier.height(16.dp))
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
-                            verticalAlignment = Alignment.CenterVertically,
-                            content = footer,
-                        )
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) { footer() }
                     }
                 }
             }
@@ -293,10 +303,6 @@ internal fun BoostyConfirmDialog(
     busy: Boolean = false,
 ) {
     val palette = BoostyTheme.palette
-    val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
-    }
     BoostyOverlaySheet(
         title = title,
         onDismiss = onDismiss,
@@ -314,7 +320,6 @@ internal fun BoostyConfirmDialog(
                 onClick = onConfirm,
                 primary = !danger,
                 enabled = !busy,
-                modifier = Modifier.focusRequester(focusRequester),
             )
         },
     ) {

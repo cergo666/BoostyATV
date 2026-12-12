@@ -1,18 +1,36 @@
 package ru.boostyatv.client
 
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -20,6 +38,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun UpdateDialogs(
@@ -32,23 +51,34 @@ internal fun UpdateDialogs(
     val offer = state.offer()
     if (offer != null) {
         val rawNotes = offer.notes().ifBlank { stringResource(R.string.about_no_changelog) }
+        val notesState = rememberLazyListState()
+        val later = remember { FocusRequester() }
+        val install = remember { FocusRequester() }
         BoostyOverlaySheet(
+            initialFocus = later,
+            scrollContent = false,
             title = stringResource(R.string.about_update_available, offer.version()),
             onDismiss = onDismissOffer,
             footer = {
                 BoostyButton(
+                    modifier = Modifier.focusRequester(later)
+                        .focusProperties { right = install }
+                        .scrollNotes(notesState),
                     text = stringResource(R.string.update_install_later),
                     primary = false,
                     onClick = onDismissOffer,
                 )
                 BoostyButton(
+                    modifier = Modifier.focusRequester(install)
+                        .focusProperties { left = later }
+                        .scrollNotes(notesState),
                     text = stringResource(R.string.update_install),
                     primary = true,
                     onClick = onAccept,
                 )
             },
         ) {
-            ChangelogMarkdown(rawNotes)
+            ChangelogMarkdown(rawNotes, notesState)
         }
     } else if (state.downloading()) {
         BoostyOverlaySheet(
@@ -113,11 +143,49 @@ internal fun parseChangelogLines(markdown: String): List<ChangelogLine> {
 }
 
 @Composable
-private fun ChangelogMarkdown(markdown: String) {
+private fun Modifier.scrollNotes(state: LazyListState): Modifier {
+    if (!BoostyTheme.isTv) return this
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    return onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        val direction = when (event.key) {
+            Key.DirectionDown -> FocusDirection.Down
+            Key.DirectionUp -> FocusDirection.Up
+            else -> return@onPreviewKeyEvent false
+        }
+        // At large font sizes the actions may wrap onto two rows.
+        if (!focus.moveFocus(direction)) {
+            val step = state.layoutInfo.viewportSize.height * 0.75f
+            scope.launch { state.scrollBy(if (direction == FocusDirection.Down) step else -step) }
+        }
+        true
+    }
+}
+
+@Composable
+private fun ChangelogMarkdown(markdown: String, state: LazyListState) {
     val palette = BoostyTheme.palette
     val lines = remember(markdown) { parseChangelogLines(markdown) }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        lines.forEachIndexed { idx, line ->
+    LazyColumn(
+        state = state,
+        modifier = Modifier.fillMaxWidth().drawWithContent {
+            drawContent()
+            val indicator = state.scrollIndicatorState
+            if (indicator != null && indicator.contentSize > indicator.viewportSize && indicator.viewportSize > 0) {
+                val ratio = size.height / indicator.contentSize
+                val height = (indicator.viewportSize * ratio).coerceIn(0f, size.height)
+                val width = 3.dp.toPx()
+                drawRect(
+                    color = palette.muted,
+                    topLeft = Offset(size.width - width, (indicator.scrollOffset * ratio).coerceIn(0f, size.height - height)),
+                    size = Size(width, height),
+                )
+            }
+        }.padding(end = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        itemsIndexed(lines, contentType = { _, line -> line.javaClass }) { idx, line ->
             when (line) {
                 is ChangelogLine.Heading -> {
                     Text(

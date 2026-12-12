@@ -1,11 +1,7 @@
 package ru.boostyatv.client
 
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -36,21 +32,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -125,14 +120,14 @@ internal fun FeedScreenView(
         }
     }
 
-    val continueWatching = remember(progressRevision, isHome, state.videosOnly, state.search, state.selectedTags) {
+    val continueWatching = remember(watchHistory, progressRevision, isHome, state.videosOnly, state.search, state.selectedTags) {
         if (!isHome || !state.unfiltered()) {
             emptyList()
         } else {
-            watchHistory.recentPosts().filter { recent ->
+            watchHistory.recentPosts().asSequence().filter { recent ->
                 val p = watchHistory.progressForVideo(recent.videoId(), recent.durationMs())
                 p.percentage() in 1..96
-            }.take(10)
+            }.take(10).toList()
         }
     }
 
@@ -153,34 +148,6 @@ internal fun FeedScreenView(
             val safeIndex = target.coerceAtMost(state.visible.size)
             state.gridState.scrollToItem(if (state.visible.isEmpty()) 0 else postsGridOffset + safeIndex)
             state.pendingScroll = -1
-        }
-    }
-
-    val artwork = LocalArtwork.current
-    val lastVisiblePostIndex by remember(state, postsGridOffset) {
-        derivedStateOf {
-            val lastItem = state.gridState.layoutInfo.visibleItemsInfo.lastOrNull()
-            if (lastItem == null) -1
-            else (lastItem.index - postsGridOffset).coerceIn(-1, state.visible.lastIndex)
-        }
-    }
-    LaunchedEffect(lastVisiblePostIndex, state.visible.size, state.next, state.loading, isTv) {
-        val threshold = if (isTv) 12 else 8
-        state.maybeLoadMore(lastVisiblePostIndex, prefetchThreshold = threshold)
-    }
-
-    // Proactively warm disk+RAM artwork cache ahead of the viewport (YouTube/SmartTube style)
-    LaunchedEffect(lastVisiblePostIndex, state.visible.size, artwork) {
-        if (artwork == null || state.visible.isEmpty()) return@LaunchedEffect
-        val ahead = if (isTv) 12 else 6
-        val start = (lastVisiblePostIndex - 2).coerceAtLeast(0)
-        val end = (lastVisiblePostIndex + ahead).coerceAtMost(state.visible.lastIndex)
-        for (idx in start..end) {
-            val post = state.visible[idx]
-            val cover = post.cover()
-            if (cover.isNotEmpty()) artwork.prefetch(cover, Artwork.THUMBNAIL)
-            val avatar = post.authorAvatar()
-            if (avatar.isNotEmpty()) artwork.prefetch(avatar, Artwork.AVATAR)
         }
     }
 
@@ -237,6 +204,8 @@ internal fun FeedScreenView(
                     else -> 1
                 }
             }
+
+            FeedPrefetch(state, postsGridOffset, columns, isTv)
 
             val gridContent: @Composable () -> Unit = {
                 LazyVerticalGrid(
@@ -602,11 +571,6 @@ private fun HomeChannelItem(
     val palette = BoostyTheme.palette
     val isTv = BoostyTheme.isTv
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused && isTv) 1.08f else 1f,
-        animationSpec = tween(140, easing = FastOutSlowInEasing),
-        label = "channelChipScale",
-    )
     val avatarSize = if (isTv) 60.dp else 52.dp
     Column(
         modifier = Modifier
@@ -619,22 +583,7 @@ private fun HomeChannelItem(
         Box(
             modifier = Modifier
                 .size(avatarSize)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .shadow(
-                    elevation = if (focused && isTv) 14.dp else 0.dp,
-                    shape = CircleShape,
-                    ambientColor = palette.accent.copy(alpha = 0.6f),
-                    spotColor = Color.White.copy(alpha = 0.4f),
-                )
-                .clip(CircleShape)
-                .border(
-                    width = if (focused) 2.5.dp else 1.dp,
-                    color = if (focused) palette.focusRing else palette.hairline,
-                    shape = CircleShape,
-                ),
+                .feedArtworkFocus(focused, CircleShape, 1.08f),
             contentAlignment = Alignment.Center,
         ) {
             BoostyAvatar(url = author.image(), size = avatarSize)
@@ -695,3 +644,32 @@ private fun ContinueWatchingShelf(
     }
 }
 
+
+@Composable
+private fun FeedPrefetch(state: FeedState, offset: Int, columns: Int, isTv: Boolean) {
+    val artwork = LocalArtwork.current
+    val grid = state.gridState
+    DisposableEffect(artwork, grid) {
+        onDispose { artwork?.prefetch(emptyList()) }
+    }
+    LaunchedEffect(grid, offset, columns, isTv, artwork) {
+        // Observe row boundaries, not pixel offsets. Re-evaluate pagination after each response.
+        snapshotFlow {
+            val items = grid.layoutInfo.visibleItemsInfo
+            FeedViewport(
+                first = ((items.firstOrNull()?.index ?: 0) - offset).coerceAtLeast(0),
+                last = ((items.lastOrNull()?.index ?: -1) - offset).coerceIn(-1, state.visible.lastIndex),
+                backwards = grid.lastScrolledBackward,
+                count = state.visible.size,
+                loading = state.loading,
+                next = state.next,
+            )
+        }.collect { view ->
+            state.maybeLoadMore(view.last, prefetchThreshold = if (isTv) maxOf(12, columns * 4) else 8)
+            if (artwork != null) {
+                val ahead = if (isTv) columns * 4 else 6
+                artwork.prefetch(view.prefetchIndices(ahead).mapNotNull { state.visible.getOrNull(it) })
+            }
+        }
+    }
+}

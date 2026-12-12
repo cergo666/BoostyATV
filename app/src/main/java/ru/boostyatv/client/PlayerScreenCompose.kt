@@ -876,9 +876,9 @@ private fun PlayerSettingsOverlay(
     }
 
     val firstFocus = remember(page) { FocusRequester() }
-    LaunchedEffect(page) { runCatching { firstFocus.requestFocus() } }
 
     BoostyOverlaySheet(
+        initialFocus = firstFocus,
         title = title,
         onDismiss = { if (page == PlayerMenuPage.MAIN) onDismiss() else onNavigate(PlayerMenuPage.MAIN) },
         footer = if (page != PlayerMenuPage.MAIN) {
@@ -976,12 +976,13 @@ private fun PlayerSettingsOverlay(
             }
 
             PlayerMenuPage.SPEED -> {
+                val selectedIndex = speeds.indexOfFirst { kotlin.math.abs(it - controller.playbackSpeed) < 0.001f }
                 speeds.forEachIndexed { idx, value ->
-                    val selected = kotlin.math.abs(value - controller.playbackSpeed) < 0.001f
+                    val selected = idx == selectedIndex
                     BoostySheetOption(
                         label = speedLabels[idx],
                         selected = selected,
-                        focusRequester = if (selected) firstFocus else null,
+                        focusRequester = if (idx == selectedIndex.coerceAtLeast(0)) firstFocus else null,
                         onClick = {
                             controller.setSpeed(value)
                             onDismiss()
@@ -992,11 +993,12 @@ private fun PlayerSettingsOverlay(
 
             PlayerMenuPage.AUDIO -> {
                 val tracks = remember(controller.tracksRevision) { controller.tracksFor(C.TRACK_TYPE_AUDIO) }
+                val focusIndex = tracks.indexOfFirst { it.selected }.coerceAtLeast(0)
                 tracks.forEachIndexed { idx, track ->
                     BoostySheetOption(
                         label = track.label,
                         selected = track.selected,
-                        focusRequester = if (track.selected || idx == 0) firstFocus else null,
+                        focusRequester = if (idx == focusIndex) firstFocus else null,
                         onClick = {
                             controller.selectTrack(C.TRACK_TYPE_AUDIO, track)
                             onDismiss()
@@ -1007,11 +1009,12 @@ private fun PlayerSettingsOverlay(
 
             PlayerMenuPage.SUBTITLES -> {
                 val tracks = remember(controller.tracksRevision) { controller.tracksFor(C.TRACK_TYPE_TEXT) }
+                val focusIndex = tracks.indexOfFirst { it.selected }.coerceAtLeast(0)
                 tracks.forEachIndexed { idx, track ->
                     BoostySheetOption(
                         label = track.label,
                         selected = track.selected,
-                        focusRequester = if (track.selected || idx == 0) firstFocus else null,
+                        focusRequester = if (idx == focusIndex) firstFocus else null,
                         onClick = {
                             controller.selectTrack(C.TRACK_TYPE_TEXT, track)
                             onDismiss()
@@ -1021,12 +1024,13 @@ private fun PlayerSettingsOverlay(
             }
 
             PlayerMenuPage.FRAME_SIZE -> {
+                val focusIndex = frameModes.indexOfFirst { it.first == controller.resizeMode }.coerceAtLeast(0)
                 frameModes.forEachIndexed { idx, (mode, label) ->
                     val selected = mode == controller.resizeMode
                     BoostySheetOption(
                         label = label,
                         selected = selected,
-                        focusRequester = if (selected || idx == 0) firstFocus else null,
+                        focusRequester = if (idx == focusIndex) firstFocus else null,
                         onClick = {
                             controller.setFrameResizeMode(mode)
                             onDismiss()

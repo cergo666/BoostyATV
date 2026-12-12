@@ -246,3 +246,16 @@ internal class FeedState(
     }
 }
 
+
+internal data class FeedViewport(
+    val first: Int,
+    val last: Int,
+    val backwards: Boolean,
+    val count: Int,
+    val loading: Boolean,
+    val next: String,
+) {
+    fun prefetchIndices(limit: Int): IntProgression =
+        if (backwards) (first - 1) downTo maxOf(0, first - limit)
+        else (last + 1)..minOf(count - 1, last + limit)
+}
