@@ -28,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -56,18 +55,21 @@ internal fun AmbientBackdrop(
     Spacer(
         modifier = modifier
             .fillMaxSize()
-            .drawBehind {
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            animatedColor.copy(alpha = 0.16f),
-                            animatedColor.copy(alpha = 0.05f),
-                            Color.Transparent,
-                        ),
-                        center = Offset(380f, -60f),
-                        radius = 960f,
-                    )
+            .drawWithCache {
+                val color = animatedColor
+                val radius = maxOf(size.width, size.height, 1f) * 0.65f
+                val brush = Brush.radialGradient(
+                    colors = listOf(
+                        color.copy(alpha = 0.16f),
+                        color.copy(alpha = 0.05f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(size.width * 0.25f, -size.height * 0.06f),
+                    radius = radius,
                 )
+                onDrawBehind {
+                    drawRect(brush = brush)
+                }
             }
     )
 }

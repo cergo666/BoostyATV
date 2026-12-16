@@ -1,5 +1,6 @@
 package ru.boostyatv.client;
 
+import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -26,6 +27,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
@@ -52,7 +55,9 @@ final class Artwork {
     private static final int PARALLELISM = Math.max(4, Math.min(6, Runtime.getRuntime().availableProcessors()));
     private final ExecutorService workers = AppExecutors.network("artwork", PARALLELISM);
     private final ExecutorService featured = AppExecutors.network("featured-artwork", 2);
+    private final ExecutorService diskWriter = AppExecutors.network("artwork-disk", 1);
     private record Request(String url, int size) {}
+    private record DiskEntry(File file, long modified, long size) {}
     private final ArtworkQueue<Request, Bitmap> queue =
         new ArtworkQueue<>(PARALLELISM, workers, featured, main::post, this::loadAndCache);
     private final Map<String, Long> failures = new ConcurrentHashMap<>();
@@ -115,25 +120,33 @@ final class Artwork {
         return ambientColors.get(url);
     }
 
-    void loadAmbientColor(String url, Consumer<Integer> onResult) {
-        if (url == null || url.isEmpty()) return;
+    Runnable loadAmbientColor(String url, Consumer<Integer> onResult) {
+        if (url == null || url.isEmpty()) return () -> {};
         Integer cached = ambientColors.get(url);
         if (cached != null) {
             onResult.accept(cached);
-            return;
+            return () -> {};
         }
-        loadBitmap(url, THUMBNAIL, false, bitmap -> {
-            if (workers.isShutdown()) return;
+        AtomicBoolean cancelled = new AtomicBoolean();
+        Runnable unsubscribe = loadBitmap(url, THUMBNAIL, false, bitmap -> {
+            if (cancelled.get() || workers.isShutdown()) return;
             try {
                 workers.execute(() -> {
+                    if (cancelled.get()) return;
                     int color = extractAmbientColor(bitmap);
                     ambientColors.put(url, color);
-                    main.post(() -> onResult.accept(color));
+                    main.post(() -> {
+                        if (!cancelled.get()) onResult.accept(color);
+                    });
                 });
-            } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            } catch (RejectedExecutionException ignored) {
                 // Loader closed while scrolling away.
             }
         });
+        return () -> {
+            cancelled.set(true);
+            unsubscribe.run();
+        };
     }
 
     private static int extractAmbientColor(Bitmap bitmap) {
@@ -174,10 +187,19 @@ final class Artwork {
         return Color.HSVToColor(new float[]{hue, saturation, value});
     }
 
+    void trimMemory(int level) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            cache.evictAll();
+        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            cache.trimToSize(cache.maxSize() / 2);
+        }
+    }
+
     void close() {
         queue.close();
         workers.shutdownNow();
         featured.shutdownNow();
+        diskWriter.shutdown();
         failures.clear();
         cache.evictAll();
         ambientColors.evictAll();
@@ -199,10 +221,7 @@ final class Artwork {
     /** Memory miss: try the disk copy first, then download and remember it. */
     private Bitmap loadAndCache(Request request) {
         String url = request.url();
-        Bitmap bitmap;
-        synchronized (DISK_LOCKS[Math.floorMod(url.hashCode(), DISK_LOCKS.length)]) {
-            bitmap = load(url, request.size());
-        }
+        Bitmap bitmap = load(url, request.size());
         if (bitmap == null) rememberFailure(url);
         else {
             failures.remove(url);
@@ -214,21 +233,37 @@ final class Artwork {
 
     private Bitmap load(String url, int size) {
         File file = diskFile(url);
-        if (file.isFile()) {
-            Bitmap bitmap = decode(file, null, size);
-            if (bitmap != null) {
-                long now = System.currentTimeMillis();
-                if (now - file.lastModified() >= DISK_TOUCH_INTERVAL_MS) file.setLastModified(now);
-                return bitmap;
+        Object lock = DISK_LOCKS[Math.floorMod(url.hashCode(), DISK_LOCKS.length)];
+        synchronized (lock) {
+            if (file.isFile()) {
+                Bitmap bitmap = decode(file, null, size);
+                if (bitmap != null) {
+                    long now = System.currentTimeMillis();
+                    if (now - file.lastModified() >= DISK_TOUCH_INTERVAL_MS) file.setLastModified(now);
+                    return bitmap;
+                }
+                if (!file.delete()) Log.d("BoostyATV", "Cannot drop corrupt artwork");
             }
-            if (!file.delete()) Log.d("BoostyATV", "Cannot drop corrupt artwork");
         }
         if (Post.https(url).isEmpty()) return null;
         byte[] downloaded = download(url);
         if (downloaded == null) return null;
         Bitmap bitmap = decode(null, downloaded, size);
-        if (bitmap != null) write(file, downloaded);
+        if (bitmap != null) writeAsync(file, downloaded, lock);
         return bitmap;
+    }
+
+    private void writeAsync(File file, byte[] bytes, Object lock) {
+        if (diskWriter.isShutdown()) return;
+        try {
+            diskWriter.execute(() -> {
+                synchronized (lock) {
+                    write(file, bytes);
+                }
+            });
+        } catch (RejectedExecutionException ignored) {
+            // Loader closed; skip persisting this entry.
+        }
     }
 
     private File diskFile(String url) {
@@ -279,15 +314,20 @@ final class Artwork {
             if (spaceBeforeTrim > 0) return;
             File[] files = disk.listFiles((dir, name) -> name.endsWith(".img"));
             if (files == null || files.length == 0) return;
+            DiskEntry[] entries = new DiskEntry[files.length];
             long total = 0;
-            for (File file : files) total += file.length();
+            for (int i = 0; i < files.length; i++) {
+                File file = files[i];
+                long size = file.length();
+                entries[i] = new DiskEntry(file, file.lastModified(), size);
+                total += size;
+            }
             if (total > MAX_DISK_CACHE) {
-                Arrays.sort(files, Comparator.comparingLong(File::lastModified));
+                Arrays.sort(entries, Comparator.comparingLong(DiskEntry::modified));
                 long target = MAX_DISK_CACHE * 3 / 4;
-                for (File file : files) {
+                for (DiskEntry entry : entries) {
                     if (total <= target) break;
-                    long size = file.length();
-                    if (file.delete()) total -= size;
+                    if (entry.file().delete()) total -= entry.size();
                 }
             }
             spaceBeforeTrim = MAX_DISK_CACHE - total;
@@ -322,8 +362,11 @@ final class Artwork {
             connection.setRequestProperty("User-Agent", "BoostyATV/" + BuildConfig.VERSION_NAME);
             connection.setRequestProperty("Referer", BoostyApi.ORIGIN + "/");
             if (connection.getResponseCode() != 200) return null;
+            int contentLength = connection.getContentLength();
+            if (contentLength > MAX_IMAGE_BYTES) return null;
+            int initialCapacity = contentLength > 0 ? contentLength : 8192;
             try (InputStream stream = connection.getInputStream();
-                 ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                 ByteArrayOutputStream output = new ByteArrayOutputStream(initialCapacity)) {
                 byte[] chunk = new byte[8192];
                 int count;
                 while ((count = stream.read(chunk)) != -1) {

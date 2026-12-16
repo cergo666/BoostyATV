@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 final class BoostyApi {
     static final String ORIGIN = "https://boosty.to";
@@ -30,8 +31,9 @@ final class BoostyApi {
     private final SessionStore store;
     private final String deviceId;
     private final Exchange exchange;
+    private final Object sessionLock = new Object();
     private volatile JSONObject session;
-    private final Map<String, List<Reactions.Type>> reactionTypes = new HashMap<>();
+    private final Map<String, List<Reactions.Type>> reactionTypes = new ConcurrentHashMap<>();
 
     BoostyApi(SessionStore store) {
         this(store, null);
@@ -63,7 +65,7 @@ final class BoostyApi {
     record AccessSession(String access, long expiry, String device) {}
     record Profile(String name, String email, String avatar) {}
 
-    synchronized Challenge sendCode(String phone) throws Exception {
+    Challenge sendCode(String phone) throws Exception {
         try {
             JSONObject payload = exchange.send("POST", PHONE_PATH + "send", null,
                 form("phone", phone, "device_id", deviceId, "device_os", "web"));
@@ -76,28 +78,33 @@ final class BoostyApi {
         }
     }
 
-    synchronized void confirm(Challenge challenge, String code) throws Exception {
+    void confirm(Challenge challenge, String code) throws Exception {
         try {
-            saveSession(exchange.send("PUT", PHONE_PATH + "confirm", null,
+            JSONObject data = exchange.send("PUT", PHONE_PATH + "confirm", null,
                 form("phone", challenge.phone(), "code", challenge.id(), "sms_code", code,
-                    "device_id", deviceId, "device_os", "web")), deviceId);
+                    "device_id", deviceId, "device_os", "web"));
+            synchronized (sessionLock) {
+                saveSessionLocked(data, deviceId);
+            }
         } catch (HttpError e) {
             throw phoneError(e, true);
         }
     }
 
-    synchronized void importWebSession(WebSession imported) throws Exception {
+    void importWebSession(WebSession imported) throws Exception {
         if (!imported.device().matches("[A-Fa-f0-9-]{36}") || imported.access().isEmpty()
             || imported.refresh().isEmpty()) throw new Problem(R.string.error_session_incomplete);
         JSONObject identity = requestForDevice("GET", "/v1/user/current", imported.access(), null, imported.device());
         if (identity.optLong("id") <= 0) throw new Problem(R.string.error_account_unconfirmed);
         JSONObject next = imported.json();
-        store.save(next);
-        session = next;
+        synchronized (sessionLock) {
+            store.save(next);
+            session = next;
+        }
     }
 
     /** Reads the signed-in Boosty profile for the account tab. */
-    synchronized Profile currentUser() throws Exception {
+    Profile currentUser() throws Exception {
         JSONObject user = authenticated("/v1/user/current");
         String name = Post.string(user, "name").trim();
         if (name.isEmpty()) name = Post.string(user, "displayName").trim();
@@ -106,14 +113,17 @@ final class BoostyApi {
             Post.string(user, "avatarUrl").trim());
     }
 
-    synchronized AccessSession shareAccess() throws Exception {
-        if (session == null) throw new SignedOut();
-        if (session.optLong("expiry") - System.currentTimeMillis() / 1000L < 60) refresh();
-        return new AccessSession(session.getString("access"), session.getLong("expiry"),
-            session.optString("device", deviceId));
+    AccessSession shareAccess() throws Exception {
+        JSONObject current = session;
+        if (current == null) throw new SignedOut();
+        if (current.optLong("expiry") - System.currentTimeMillis() / 1000L < 60) {
+            current = refreshIfSame(current);
+        }
+        return new AccessSession(current.getString("access"), current.getLong("expiry"),
+            current.optString("device", deviceId));
     }
 
-    synchronized void importSharedAccess(AccessSession imported) throws Exception {
+    void importSharedAccess(AccessSession imported) throws Exception {
         if (!imported.device().matches("[A-Fa-f0-9-]{36}") || imported.access().isEmpty()
             || imported.expiry() <= System.currentTimeMillis() / 1000L) {
             throw new Problem(R.string.error_phone_session_missing);
@@ -122,21 +132,29 @@ final class BoostyApi {
         if (identity.optLong("id") <= 0) throw new Problem(R.string.error_account_unconfirmed);
         JSONObject next = new JSONObject().put("access", imported.access()).put("expiry", imported.expiry())
             .put("device", imported.device());
-        store.save(next);
-        session = next;
+        synchronized (sessionLock) {
+            store.save(next);
+            session = next;
+        }
     }
 
-    synchronized void signOut() {
+    void signOut() {
+        synchronized (sessionLock) {
+            signOutLocked();
+        }
+    }
+
+    private void signOutLocked() {
         session = null;
         reactionTypes.clear();
         store.clear();
     }
 
-    synchronized Page posts(String author, String offset) throws Exception {
+    Page posts(String author, String offset) throws Exception {
         return posts(author, offset, "", "");
     }
 
-    synchronized Page posts(String author, String offset, String search, String tags) throws Exception {
+    Page posts(String author, String offset, String search, String tags) throws Exception {
         String path = author == null ? "/v1/feed/post/" : "/v1/blog/" + Uri.encode(author) + "/post/";
         String query = "?limit=24&comments_limit=0&" + (author == null ? "only_allowed" : "is_only_allowed") + "=true";
         boolean searching = author != null && !search.isEmpty();
@@ -187,10 +205,7 @@ final class BoostyApi {
         while (requested.add(offset)) {
             String path = "/v1/feed/video_stream/?limit=24&only_allowed=false";
             if (!offset.isEmpty()) path += "&offset=" + Uri.encode(offset);
-            JSONObject response;
-            synchronized (this) {
-                response = authenticated(path);
-            }
+            JSONObject response = authenticated(path);
             JSONObject data = response.optJSONObject("data");
             JSONArray rows = data == null ? null : data.optJSONArray("streams");
             if (rows != null) {
@@ -206,7 +221,7 @@ final class BoostyApi {
         return new ArrayList<>(streams.values());
     }
 
-    synchronized LiveStream liveStream(String author, boolean playback) throws Exception {
+    LiveStream liveStream(String author, boolean playback) throws Exception {
         String path = "/v1/blog/" + Uri.encode(author) + "/video_stream?from=" + (playback ? "layer" : "blog");
         try {
             return LiveStream.parse(authenticated(path), author, playback);
@@ -216,14 +231,14 @@ final class BoostyApi {
         }
     }
 
-    synchronized long liveHeartbeat(String author, boolean stop) throws Exception {
+    long liveHeartbeat(String author, boolean stop) throws Exception {
         String path = "/v1/blog/" + Uri.encode(author) + "/video_stream/heartbeat/viewer"
             + (stop ? "?stop=true" : "?immortal=false&autoplay=false");
         JSONObject data = authenticated("PUT", path, null).optJSONObject("data");
         return data == null ? 30 : data.optLong("nextRequestInterval", 30);
     }
 
-    synchronized List<Tag> tags(String author) throws Exception {
+    List<Tag> tags(String author) throws Exception {
         return parseTags(authenticated("/v1/blog/" + Uri.encode(author) + "/post/tag/").getJSONArray("data"));
     }
 
@@ -239,14 +254,14 @@ final class BoostyApi {
         return Collections.unmodifiableList(tags);
     }
 
-    synchronized Post post(String slug, String id) throws Exception {
+    Post post(String slug, String id) throws Exception {
         String path = "/v1/blog/" + Uri.encode(slug) + "/post/" + Uri.encode(id);
         JSONObject item = authenticated(path + "?comments_limit=0");
         if (!id.equals(Post.string(item, "id"))) throw new IOException("Unexpected post response");
         return Post.parse(item, Collections.emptyMap());
     }
 
-    synchronized Comments comments(Post post, long parent, String offset) throws Exception {
+    Comments comments(Post post, long parent, String offset) throws Exception {
         String path = postPath(post) + "/comment/";
         String query = "?limit=20&reply_limit=0&order=top";
         if (parent > 0) query += "&parent_id=" + parent;
@@ -268,7 +283,7 @@ final class BoostyApi {
     }
 
     /** Publishes a new comment or reply on Boosty and returns the parsed server entry. */
-    synchronized Comment addComment(Post post, long replyToIntId, String text) throws Exception {
+    Comment addComment(Post post, long replyToIntId, String text) throws Exception {
         String trimmed = text == null ? "" : text.trim();
         if (trimmed.isEmpty()) throw new IOException("Comment text is empty");
         JSONArray blocks = new JSONArray();
@@ -313,7 +328,7 @@ final class BoostyApi {
         );
     }
 
-    synchronized void setReaction(Post post, String commentId, String choice) throws Exception {
+    void setReaction(Post post, String commentId, String choice) throws Exception {
         String path = postPath(post);
         if (!commentId.isEmpty()) path += "/comment/" + Uri.encode(commentId);
         path += "/reaction?from_page=post";
@@ -321,7 +336,7 @@ final class BoostyApi {
         else authenticated("POST", path, form("reaction", choice));
     }
 
-    synchronized List<Reactions.Type> reactionTypes(String author) throws Exception {
+    List<Reactions.Type> reactionTypes(String author) throws Exception {
         List<Reactions.Type> result = reactionTypes.get(author);
         if (result != null) return result;
         result = Reactions.allowed(authenticated("/v1/blog/" + Uri.encode(author)));
@@ -333,7 +348,7 @@ final class BoostyApi {
         return "/v1/blog/" + Uri.encode(post.slug()) + "/post/" + Uri.encode(post.id());
     }
 
-    synchronized void updateTimecode(String videoId, long seconds) throws Exception {
+    void updateTimecode(String videoId, long seconds) throws Exception {
         try {
             authenticated("PUT", "/v1/viewstat/video/" + Uri.encode(videoId) + "/timecode/",
                 form("time_code", Long.toString(seconds)));
@@ -343,7 +358,7 @@ final class BoostyApi {
         }
     }
 
-    synchronized Authors authors(int offset) throws Exception {
+    Authors authors(int offset) throws Exception {
         JSONObject result = authenticated("/v1/user/subscriptions?limit=30&with_follow=true&offset=" + offset);
         JSONArray rows = result.getJSONArray("data");
         List<Author> authors = new ArrayList<>();
@@ -367,42 +382,61 @@ final class BoostyApi {
     }
 
     private JSONObject authenticated(String method, String path, String form) throws Exception {
-        if (session == null) throw new SignedOut();
-        long margin = session.has("refresh") ? 60 : 0;
-        if (session.optLong("expiry") - System.currentTimeMillis() / 1000L <= margin) refresh();
+        JSONObject current = session;
+        if (current == null) throw new SignedOut();
+        long margin = current.has("refresh") ? 60 : 0;
+        if (current.optLong("expiry") - System.currentTimeMillis() / 1000L <= margin) {
+            current = refreshIfSame(current);
+        }
         try {
-            return exchange.send(method, path, session.getString("access"), form);
+            return exchange.send(method, path, current.getString("access"), form);
         } catch (HttpError e) {
             if (e.status != 401) throw e;
-            refresh();
+            current = refreshIfSame(current);
             try {
-                return exchange.send(method, path, session.getString("access"), form);
+                return exchange.send(method, path, current.getString("access"), form);
             } catch (HttpError retry) {
                 if (retry.status != 401) throw retry;
-                signOut();
+                signOutIfSame(current);
                 throw new SignedOut();
             }
         }
     }
 
-    private void refresh() throws Exception {
-        if (session.optString("refresh").isEmpty()) {
-            signOut();
+    private JSONObject refreshIfSame(JSONObject expected) throws Exception {
+        synchronized (sessionLock) {
+            JSONObject current = session;
+            if (current == null) throw new SignedOut();
+            if (current != expected) return current;
+            refreshLocked(current);
+            return session;
+        }
+    }
+
+    private void signOutIfSame(JSONObject expected) {
+        synchronized (sessionLock) {
+            if (session == expected) signOutLocked();
+        }
+    }
+
+    private void refreshLocked(JSONObject current) throws Exception {
+        if (current.optString("refresh").isEmpty()) {
+            signOutLocked();
             throw new SignedOut(R.string.error_phone_session_expired);
         }
-        String sessionDevice = session.optString("device", deviceId);
+        String sessionDevice = current.optString("device", deviceId);
         try {
-            saveSession(exchange.send("POST", "/oauth/token/", null,
-                form("grant_type", "refresh_token", "refresh_token", session.getString("refresh"),
+            saveSessionLocked(exchange.send("POST", "/oauth/token/", null,
+                form("grant_type", "refresh_token", "refresh_token", current.getString("refresh"),
                     "device_id", sessionDevice, "device_os", "web")), sessionDevice);
         } catch (HttpError e) {
             if (e.status != 400 && e.status != 401) throw e;
-            signOut();
+            signOutLocked();
             throw new SignedOut();
         }
     }
 
-    private void saveSession(JSONObject data, String sessionDevice) throws Exception {
+    private void saveSessionLocked(JSONObject data, String sessionDevice) throws Exception {
         String access = Post.string(data, "access_token");
         String refresh = Post.string(data, "refresh_token");
         long seconds = data.optLong("expires_in");
@@ -426,8 +460,9 @@ final class BoostyApi {
     }
 
     private JSONObject request(String method, String path, String token, String form) throws Exception {
-        String requestDevice = session == null || path.startsWith(PHONE_PATH)
-            ? deviceId : session.optString("device", deviceId);
+        JSONObject current = session;
+        String requestDevice = current == null || path.startsWith(PHONE_PATH)
+            ? deviceId : current.optString("device", deviceId);
         return requestForDevice(method, path, token, form, requestDevice);
     }
 

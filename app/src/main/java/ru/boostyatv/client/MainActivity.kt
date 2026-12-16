@@ -35,7 +35,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -62,7 +64,7 @@ internal sealed interface AppRoute {
 }
 
 class MainActivity : ComponentActivity() {
-    private val network = AppExecutors.network("main", 2)
+    private val network = AppExecutors.network("main", 4)
     private val handler = Handler(Looper.getMainLooper())
     private val syncingProgress = AtomicBoolean()
 
@@ -389,17 +391,18 @@ class MainActivity : ComponentActivity() {
                 return@LaunchedEffect
             }
             // Debounce rapid D-Pad scrolling so ambient extraction never stalls frames
-            kotlinx.coroutines.delay(220L)
+            delay(220L)
             val cached = artwork.cachedAmbientColor(activeAmbientUrl)
             if (cached != null) {
                 ambientColor = Color(cached)
             } else {
-                val targetUrl = activeAmbientUrl
-                artwork.loadAmbientColor(targetUrl) { argb ->
-                    if (focusedCoverUrl == targetUrl || (route as? AppRoute.PostDetail)?.post?.cover() == targetUrl) {
-                        ambientColor = Color(argb)
+                val argb = suspendCancellableCoroutine { cont ->
+                    val cancel = artwork.loadAmbientColor(activeAmbientUrl) { color ->
+                        if (cont.isActive) cont.resume(color)
                     }
+                    cont.invokeOnCancellation { cancel.run() }
                 }
+                ambientColor = Color(argb)
             }
         }
         AmbientBackdrop(oled = false, accentColor = ambientColor)
@@ -1053,6 +1056,11 @@ class MainActivity : ComponentActivity() {
                 outState.putInt("feed_scroll", feed.scrollPosition())
             }
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::artwork.isInitialized) artwork.trimMemory(level)
     }
 
     override fun onDestroy() {

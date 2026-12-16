@@ -98,8 +98,9 @@ final class WatchHistory {
     void save(Post.Block video, long position, long duration) {
         if (video.videoId().isEmpty()) return;
         synchronized (LOCK) {
-            touch(video.videoId());
-            preferences.edit().remove(video.videoId() + EXTERNAL)
+            SharedPreferences.Editor editor = preferences.edit();
+            touch(editor, video.videoId());
+            editor.remove(video.videoId() + EXTERNAL)
                 .putLong(video.videoId() + ".position", position)
                 .putLong(video.videoId() + ".duration", duration)
                 .putLong(video.videoId() + PENDING, position).apply();
@@ -116,24 +117,23 @@ final class WatchHistory {
     void saveExternal(String id, String nonce, Progress progress) {
         synchronized (LOCK) {
             if (nonce == null || nonce.isEmpty() || !nonce.equals(preferences.getString(id + EXTERNAL, ""))) return;
-            touch(id);
-            preferences.edit().putLong(id + ".position", progress.position())
+            SharedPreferences.Editor editor = preferences.edit();
+            touch(editor, id);
+            editor.putLong(id + ".position", progress.position())
                 .putLong(id + ".duration", progress.duration())
                 .putLong(id + PENDING, progress.position()).apply();
         }
     }
 
-    private void touch(String id) {
+    private void touch(SharedPreferences.Editor editor, String id) {
         String raw = preferences.getString(ORDER, "");
         if (raw.equals(id) || raw.endsWith("," + id)) return;
         Order order = nextOrder(raw, id, MAX_ENTRIES);
-        android.content.SharedPreferences.Editor editor = preferences.edit()
-            .putString(ORDER, String.join(",", order.ids()));
+        editor.putString(ORDER, String.join(",", order.ids()));
         for (String old : order.evicted()) {
             editor.remove(old + ".position").remove(old + ".duration")
                 .remove(old + PENDING).remove(old + EXTERNAL);
         }
-        editor.apply();
     }
 
     void listen(SharedPreferences.OnSharedPreferenceChangeListener listener) {

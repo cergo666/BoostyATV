@@ -53,8 +53,14 @@ internal fun DownloadsScreenView(
             while (true) {
                 val result = withContext(Dispatchers.IO) { runCatching { VideoDownloader.list(context) } }
                 queryFailed = result.isFailure
-                result.getOrNull()?.let { entries = it }
-                delay(1000)
+                val loaded = result.getOrNull()
+                if (loaded != null) entries = loaded
+                val hasActive = loaded?.any {
+                    it.status == DownloadManager.STATUS_RUNNING ||
+                        it.status == DownloadManager.STATUS_PENDING ||
+                        it.status == DownloadManager.STATUS_PAUSED
+                } == true
+                delay(if (hasActive) 1000L else 5000L)
             }
         }
     }
